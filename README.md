@@ -61,5 +61,5 @@ cwa_drafts = fetch_cwa_quakes(api_key)
 ## テスト
 
 ```sh
-npm test   # tsc ビルド + node --test (変換20件 + 取得10件、実フィクスチャ使用)
+npm test   # tsc ビルド + node --test (変換23件 + 取得10件、実フィクスチャ使用)
 ```

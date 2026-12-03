@@ -80,6 +80,12 @@ export interface QuakeEvent extends A2sEventBase {
   // 🌊 電文コメントの原文 (comments.freeFormComment を優先し、無ければ
   // comments.text)。国外地震の津波コメント表示に使う。空・欠落は null
   tsunamiText: string | null;
+  // 📳 有感報告の原文 (BMKG の Dirasakan)。揺れが感じられた地域・
+  // 体感の報告であり、津波の見通しではないため tsunamiText とは
+  // 分けて持つ (本ライブラリ DESIGN 判断記録 1)。BMKG 経路だけが
+  // 持ち、他経路の下書きでは欠落 (undefined = 未知) する。BMKG の
+  // "-" (報告なしのプレースホルダ) は null へ倒す
+  feltText?: string | null;
   // 🌍 国外地震情報 (issue.type === "Foreign") かどうか
   foreign: boolean;
   // 🚨 issue の種別 (DetailScale / ScalePrompt / Foreign 等) と訂正区分

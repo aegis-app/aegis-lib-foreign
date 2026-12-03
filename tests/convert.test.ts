@@ -194,6 +194,10 @@ describe("parseBmkgQuakes", () => {
     assert.equal(drafts[0].depthKm, 10);
     assert.equal(drafts[0].tsunamiKind, "None");
     assert.ok(drafts[0].telegramId.startsWith("bmkg:"));
+    // 📌 Potensi は tsunamiText へ、Dirasakan の "-" (報告なしの
+    // プレースホルダ) は feltText に残さない
+    assert.equal(drafts[0].tsunamiText, baseEntry.Potensi);
+    assert.equal(drafts[0].feltText, null);
   });
 
   test("autogempa (単一オブジェクト) も変換でき、津波可能性ありが Warning になる", () => {
@@ -202,6 +206,43 @@ describe("parseBmkgQuakes", () => {
     assert.equal(drafts.length, 1);
     assert.equal(drafts[0].tsunamiKind, "Warning");
     assert.equal(drafts[0].tsunamiText, entry.Potensi);
+  });
+
+  test("Potensi と Dirasakan が両方あれば、tsunamiText と feltText へ分かれる", () => {
+    const entry = {
+      ...baseEntry,
+      Potensi: "Berpotensi TSUNAMI untuk diteruskan",
+      Dirasakan: "II-III di Sulawesi Tengah",
+    };
+    const drafts = parseBmkgQuakes({ Infogempa: { gempa: [entry] } });
+    assert.equal(drafts.length, 1);
+    assert.equal(drafts[0].tsunamiText, entry.Potensi);
+    assert.equal(drafts[0].feltText, entry.Dirasakan);
+  });
+
+  test("Dirasakan だけのエントリは tsunamiText が null で feltText に有感文が入る", () => {
+    // 📌 2026-12-03 の本番事象の再現: Potensi を持たない有感側の
+    // エントリで、有感文が tsunamiText へ流用され「津波」の見出しで
+    // 表示された。原文は本番で実際に表示された文そのもの
+    const entry = {
+      ...baseEntry,
+      Potensi: "",
+      Dirasakan: "Gempa ini dirasakan untuk diteruskan pada masyarakat",
+    };
+    const drafts = parseBmkgQuakes({ Infogempa: { gempa: [entry] } });
+    assert.equal(drafts.length, 1);
+    assert.equal(drafts[0].tsunamiText, null);
+    assert.equal(drafts[0].feltText, entry.Dirasakan);
+    assert.equal(drafts[0].tsunamiKind, "Unknown");
+  });
+
+  test("Potensi だけのエントリは feltText が null になる", () => {
+    const entry = { ...baseEntry };
+    delete (entry as Record<string, unknown>).Dirasakan;
+    const drafts = parseBmkgQuakes({ Infogempa: { gempa: [entry] } });
+    assert.equal(drafts.length, 1);
+    assert.equal(drafts[0].tsunamiText, baseEntry.Potensi);
+    assert.equal(drafts[0].feltText, null);
   });
 
   test("インドネシアの下限 (M5.5) 未満の M4.6 は落とす", () => {

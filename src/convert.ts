@@ -112,6 +112,9 @@ interface ForeignQuakeInput {
   tsunamiKind: string;
   // 🌊 津波に関する原文コメント。無ければ null
   tsunamiText: string | null;
+  // 📳 有感報告の原文 (BMKG の Dirasakan)。津波とは別物なので
+  // tsunamiText へは混ぜない (DESIGN 判断記録 1)
+  feltText: string | null;
 }
 
 // 🌍 対象地域と下限マグニチュードでふるいにかけ、残れば下書きを作る。
@@ -142,6 +145,7 @@ function buildForeignDraft(input: ForeignQuakeInput, bmkgLoose = false): QuakeDr
     // 🌊 全経路の合流点で閉じた語彙へ正規化する (判断記録 24)
     tsunamiKind: normalizeTsunamiKind(input.tsunamiKind),
     tsunamiText: input.tsunamiText,
+    feltText: input.feltText,
     foreign: true,
     issueType: "Foreign",
     issueCorrect: "",
@@ -210,6 +214,7 @@ export function parseUsgsQuakes(data: unknown): QuakeDraft[] {
       lon,
       tsunamiKind: tsunamiFlag === 1 ? "Warning" : tsunamiFlag === 0 ? "None" : "Unknown",
       tsunamiText: null,
+      feltText: null,
     });
     if (draft) out.push(draft);
   }
@@ -254,6 +259,7 @@ export function parseEmscQuakes(data: unknown): QuakeDraft[] {
       // 🌊 EMSC のカタログには津波の見通しが無いため Unknown とする
       tsunamiKind: "Unknown",
       tsunamiText: null,
+      feltText: null,
     });
     if (draft) out.push(draft);
   }
@@ -318,8 +324,15 @@ function parseBmkgEntry(entry: any): QuakeDraft | null {
   const checked = coordOrNull(lat, lon);
   const magRaw = numOrNull(entry.Magnitude);
   const potensi = typeof entry.Potensi === "string" ? entry.Potensi : "";
-  // 🌊 有感情報 (Dirasakan) がある場合は津波コメント側に原文を残す
-  const felt = typeof entry.Dirasakan === "string" && entry.Dirasakan.trim() !== "" ? entry.Dirasakan : null;
+  // 📳 有感情報 (Dirasakan) は揺れの体感報告であり津波の見通しでは
+  // ないため、専用の feltText へ分ける (DESIGN 判断記録 1)。以前は
+  // Potensi が無い場合に tsunamiText へ流用しており、表示側で
+  // 「津波 (Tsunami)」の見出しに有感文が載る不具合があった
+  // (2026-12-03 の本番事象: インドネシア M5.5 の有感文が A.G.A.S
+  // の Tsunami 欄に表示された)。"-" は BMKG の「報告なし」
+  // プレースホルダのため null へ倒す
+  const feltRaw = typeof entry.Dirasakan === "string" ? entry.Dirasakan.trim() : "";
+  const felt = feltRaw !== "" && feltRaw !== "-" ? entry.Dirasakan : null;
   return buildForeignDraft(
     {
       telegramId: `bmkg:${String(entry.DateTime ?? origin.toISOString())}`,
@@ -332,7 +345,9 @@ function parseBmkgEntry(entry: any): QuakeDraft | null {
       lat: checked.lat,
       lon: checked.lon,
       tsunamiKind: bmkgTsunamiKind(potensi),
-      tsunamiText: potensi.trim() !== "" ? potensi : felt,
+      // 🌊 tsunamiText は Potensi (津波の可能性の原文) だけを入れる
+      tsunamiText: potensi.trim() !== "" ? potensi : null,
+      feltText: felt,
     },
     true,
   );
@@ -514,6 +529,7 @@ function parseCwaEntry(entry: any): QuakeDraft | null {
     // 🌊 地震報告データセットに津波の見通しは含まれないため Unknown
     tsunamiKind: "Unknown",
     tsunamiText: null,
+    feltText: null,
     foreign: true,
     issueType: "Foreign",
     issueCorrect: "",
