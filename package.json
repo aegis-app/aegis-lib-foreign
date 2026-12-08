@@ -3,7 +3,7 @@
     "aegis-lib-core": "github:aegis-app/aegis-lib-core#v0.1.1"
   },
   "license": "MIT",
-  "description": "国外地震 (USGS / EMSC / BMKG / CWA) の取り込みライブラリ (Aegis ハブ種別ライブラリ)",
+  "description": "国外地震 (USGS / EMSC / BMKG / CWA / HKO) の取り込みライブラリ (Aegis ハブ種別ライブラリ)",
   "devDependencies": {
     "@types/node": "^22.0.0",
     "typescript": "^5.9.3"
@@ -20,5 +20,5 @@
   },
   "type": "module",
   "types": "dist/src/index.d.ts",
-  "version": "0.1.2"
+  "version": "0.2.0"
 }
