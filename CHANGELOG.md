@@ -1,5 +1,18 @@
 # 変更履歴
 
+## 0.2.0 (2026-12-09)
+
+- 香港天文台 (HKO) の有感地震報告 (feltearthquake) の
+  取り込みを追加した (DESIGN 判断記録 2)。香港で感じら
+  れた地震の震源と香港の震度を、feltText (報告文 +
+  intensity) つきの地震の下書きとして変換する
+  (`parseHkoFeltQuakes` / `fetchHkoFeltQuakes`)。
+  qem (世界の M6+ 最新1件) は USGS と重複するため
+  取り込まない
+- 対象地域に香港周辺 (hongkong: 北緯20〜25度・東経
+  112〜118度、下限 M4.5) を追加した。USGS / EMSC の
+  取り込み範囲も南シナ海北部へ広がる
+
 ## 0.1.2 (2026-12-03)
 
 - BMKG の有感情報 (Dirasakan) を津波コメント (tsunamiText) から
