@@ -1,5 +1,5 @@
 // ==========================================
-// 🌍 国外地震の取り込み (USGS / EMSC / BMKG / CWA)
+// 🌍 国外地震の取り込み (USGS / EMSC / BMKG / CWA / HKO)
 // ==========================================
 // 📌 日本に影響しうる地域の地震を扱う各機関の公開フィードをポーリング
 // し、変換器 (convert.ts) で共通フォーマットの下書きへ変換
@@ -9,7 +9,7 @@
 // src/sources/foreign.ts から分離したもの。挙動はハブ版と同一
 // (SPLIT-PLAN §2)
 import { USER_AGENT, sleepMs } from "aegis-lib-core";
-import { parseBmkgQuakes, parseCwaQuakes, parseEmscQuakes, parseUsgsQuakes } from "./convert.js";
+import { parseBmkgQuakes, parseCwaQuakes, parseEmscQuakes, parseHkoFeltQuakes, parseUsgsQuakes } from "./convert.js";
 import type { QuakeDraft } from "./types.js";
 
 // ------------------------------------------
@@ -199,4 +199,25 @@ export async function fetchCwaQuakes(apiKey: string): Promise<QuakeDraft[]> {
   }
   if (failures === results.length) throw firstError;
   return out;
+}
+
+// ------------------------------------------
+// 🇭🇰 香港天文台 HKO (Open Data API)
+// ------------------------------------------
+// 🌐 地震情報 API のベース URL。認証不要 (DATA.GOV.HK の
+// オープンデータ)。有感地震報告 (feltearthquake) だけを
+// 取り込む (qem は USGS と重複するため取り込まない。
+// 本ライブラリ DESIGN 判断記録 2)
+export const HKO_EARTHQUAKE_API_URL = "https://data.weather.gov.hk/weatherAPI/opendata/earthquake.php";
+
+// 🔄 HKO 有感地震報告の取得 URL を組み立てる (表示言語は
+// 英語: 震源地名と報告文の原文言語を他の国外経路にそろえる)
+export function buildHkoFeltUrl(): string {
+  return `${HKO_EARTHQUAKE_API_URL}?dataType=feltearthquake&lang=en`;
+}
+
+// 🔄 HKO 有感地震報告を取得して変換する。レポートが無い
+// 期間は空配列が返る (変換器の空オブジェクト扱い)
+export async function fetchHkoFeltQuakes(): Promise<QuakeDraft[]> {
+  return parseHkoFeltQuakes(await fetchJsonWithRetry(buildHkoFeltUrl(), { timeoutMs: 15000 }));
 }

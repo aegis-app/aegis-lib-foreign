@@ -16,6 +16,7 @@ import {
   parseBmkgQuakes,
   parseCwaQuakes,
   parseEmscQuakes,
+  parseHkoFeltQuakes,
   parseUsgsQuakes,
 } from "../src/convert.js";
 
@@ -44,16 +45,20 @@ function usgsFeature(overrides: Record<string, unknown> = {}, coords = [158.0792
 }
 
 describe("foreignRegionFor", () => {
-  test("4地域の範囲内を判定し、範囲外は null", () => {
+  test("5地域の範囲内を判定し、範囲外は null", () => {
     assert.equal(foreignRegionFor(53.7, 158.1)?.name, "kuril");
     assert.equal(foreignRegionFor(23.5, 120.9)?.name, "taiwan");
+    // 🇭🇰 香港周辺 (広東沿岸) は hongkong、台湾地域との重なり
+    // (東端) は台湾を優先する
+    assert.equal(foreignRegionFor(22.3, 114.2)?.name, "hongkong");
+    assert.equal(foreignRegionFor(23.0, 118.5)?.name, "taiwan");
     assert.equal(foreignRegionFor(13.5, 122.0)?.name, "philippines");
     assert.equal(foreignRegionFor(-2.5, 118.0)?.name, "indonesia");
     // 🇨🇱 チリや日本の本土は対象外
     assert.equal(foreignRegionFor(-18.9, -70.3), null);
     assert.equal(foreignRegionFor(35.6, 139.7), null);
     assert.equal(foreignRegionFor(null, 140), null);
-    assert.equal(FOREIGN_REGIONS.length, 4);
+    assert.equal(FOREIGN_REGIONS.length, 5);
   });
 });
 
@@ -483,4 +488,72 @@ describe("parseCwaQuakes", () => {
     assert.equal(stations.get("欠落")?.lat, undefined);
   });
 
+});
+
+describe("parseHkoFeltQuakes (HKO 有感地震報告)", () => {
+  // 🇭🇰 実フィクスチャ: 有感報告が無い期間の実応答 (空オブ
+  // ジェクト。2026-12-09 取得)
+  const emptyFixture = JSON.parse(
+    readFileSync(new URL("../../tests/fixtures/hko-felt-empty.json", import.meta.url), "utf-8"),
+  ) as unknown;
+
+  test("有感報告なし (空オブジェクトの実応答) は0件になる", () => {
+    assert.deepEqual(parseHkoFeltQuakes(emptyFixture), []);
+  });
+
+  test("オブジェクトでない応答と ptime 欠落は形式変更として例外になる", () => {
+    assert.throws(() => parseHkoFeltQuakes([]));
+    assert.throws(() => parseHkoFeltQuakes("nope"));
+    assert.throws(() => parseHkoFeltQuakes({ mag: 4.0, lat: 22.3, lon: 114.2 }));
+  });
+
+  // ⚠️ 以下の入力は実フィクスチャではない: 2026-12-09 の
+  // 取得時点で有感報告が無く (空応答)、公式 Open Data API
+  // ドキュメントのフィールド構成 (updateTime / mag / region /
+  // intensity / lat / lon / details / ptime) から組み立てた
+  // 検証用の入力である。有感報告が実際に出たら、その実応答を
+  // フィクスチャとして差し替えること (判断記録 2)
+  const feltReport = {
+    updateTime: "2026-12-01T03:41:00+08:00",
+    mag: 4.1,
+    region: "near Shanwei, Guangdong",
+    intensity: "3",
+    lat: 23.2,
+    lon: 115.6,
+    details: "test details sentence",
+    ptime: "2026-12-01T03:24:00+08:00",
+  };
+
+  test("有感報告が下書きになり、震度は feltText へ分離される", () => {
+    const drafts = parseHkoFeltQuakes(feltReport);
+    assert.equal(drafts.length, 1);
+    const d = drafts[0];
+    assert.equal(d.kind, "quake");
+    assert.equal(d.foreign, true);
+    // 🕐 ptime は UTC+8 表記。JST 表記 (UTC+9) へ直すと +1時間
+    assert.equal(d.originTime, "2026/12/01 04:24:00");
+    assert.equal(d.announcedTime, "2026/12/01 04:41:00");
+    assert.equal(d.key, "551:2026/12/01 04:24:00|@23.2,115.6");
+    assert.equal(d.telegramId, "hko:2026-11-30T19:24:00.000Z");
+    assert.equal(d.hypocenter, "near Shanwei, Guangdong");
+    assert.equal(d.magnitude, 4.1);
+    // 📳 香港の震度は気象庁震度コードへ変換せず、報告文と
+    // ともに feltText へ。maxScale は不明センチネル
+    assert.equal(d.feltText, "test details sentence (Intensity: 3)");
+    assert.equal(d.maxScale, -1);
+    assert.equal(d.tsunamiText, null);
+    assert.equal(d.tsunamiKind, "Unknown");
+  });
+
+  test("地域の下限 (M4.5) 未満でも有感報告は取り込む", () => {
+    const drafts = parseHkoFeltQuakes({ ...feltReport, mag: 3.2 });
+    assert.equal(drafts.length, 1);
+    assert.equal(drafts[0].magnitude, 3.2);
+  });
+
+  test("対象地域の範囲外の震源は落とす", () => {
+    // 🌍 チリ沖 (範囲外) の地震が香港で感じられることは
+    // 想定しないが、範囲の定義は地域表に一本化する
+    assert.deepEqual(parseHkoFeltQuakes({ ...feltReport, lat: -30.0, lon: -71.0 }), []);
+  });
 });
