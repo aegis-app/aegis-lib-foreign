@@ -14,8 +14,10 @@ import {
   CWA_DATASET_SMALL,
   HttpError,
   buildEmscUrl,
+  buildHkoFeltUrl,
   fetchBmkgQuakes,
   fetchCwaQuakes,
+  fetchHkoFeltQuakes,
   fetchUsgsQuakes,
 } from "../src/source.js";
 
@@ -144,6 +146,26 @@ describe("fetchUsgsQuakes", () => {
     const drafts = await fetchUsgsQuakes();
     assert.equal(drafts.length, 1);
     assert.equal(calls, 2);
+  });
+});
+
+describe("fetchHkoFeltQuakes", () => {
+  test("有感報告の無い応答 (空オブジェクト) は0件で、URL は feltearthquake を指す", async () => {
+    stubFetch(() => ({ status: 200, body: {} }));
+    const drafts = await fetchHkoFeltQuakes();
+    assert.deepEqual(drafts, []);
+    assert.equal(seen.length, 1);
+    assert.ok(seen[0].url.startsWith("https://data.weather.gov.hk/weatherAPI/opendata/earthquake.php?"));
+    assert.ok(seen[0].url.includes("dataType=feltearthquake"));
+    assert.equal(
+      buildHkoFeltUrl(),
+      "https://data.weather.gov.hk/weatherAPI/opendata/earthquake.php?dataType=feltearthquake&lang=en",
+    );
+  });
+
+  test("取得失敗 (5xx の継続) は例外になる", async () => {
+    stubFetch(() => ({ status: 503 }));
+    await assert.rejects(() => fetchHkoFeltQuakes());
   });
 });
 

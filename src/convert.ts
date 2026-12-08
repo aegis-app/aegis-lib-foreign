@@ -1,5 +1,5 @@
 // ==========================================
-// 🔀 国外地震の変換 (USGS / EMSC / BMKG / CWA)
+// 🔀 国外地震の変換 (USGS / EMSC / BMKG / CWA / HKO)
 // ==========================================
 // 📌 日本に影響しうる地域 (千島列島・カムチャツカ・サハリン沖、台湾、
 // フィリピン、インドネシア) の地震を、各機関の公開データから共通
@@ -50,7 +50,7 @@ export function formatP2pTime(d: Date): string {
 // (A.A.S は取り込み・正規化・重複排除のみ) という従来原則どおり。
 export interface ForeignRegion {
   // 🗺️ 地域名 (コード・ログ・文書で使う識別子)
-  name: "kuril" | "taiwan" | "philippines" | "indonesia";
+  name: "kuril" | "taiwan" | "hongkong" | "philippines" | "indonesia";
   // 📍 緯度の範囲 (南端・北端)
   latMin: number;
   latMax: number;
@@ -69,6 +69,9 @@ export const FOREIGN_REGIONS: readonly ForeignRegion[] = [
   { name: "kuril", latMin: 41, latMax: 61, lonMin: 142, lonMax: 163, minMagnitude: 5.0 },
   // 🌍 台湾周辺。与那国島など八重山に近いため下限は低め
   { name: "taiwan", latMin: 20, latMax: 26.5, lonMin: 118, lonMax: 123.5, minMagnitude: 4.5 },
+  // 🌍 香港周辺 (広東沿岸・南シナ海北部)。既存地域の西側の空白を
+  // 埋める (判断記録 2)。台湾地域と重なる東端は台湾を優先する
+  { name: "hongkong", latMin: 20, latMax: 25, lonMin: 112, lonMax: 118, minMagnitude: 4.5 },
   // 🌍 フィリピン。公式 API が無いため USGS / EMSC の地域フィルタで担う
   { name: "philippines", latMin: 4, latMax: 19.5, lonMin: 116, lonMax: 127.5, minMagnitude: 5.0 },
   // 🌍 インドネシア。日本への影響は主に巨大地震の津波のため下限は高め
@@ -560,4 +563,106 @@ export function parseCwaQuakes(data: unknown): QuakeDraft[] {
     if (draft) out.push(draft);
   }
   return out.sort((a, b) => (a.time < b.time ? 1 : a.time > b.time ? -1 : 0));
+}
+
+// ------------------------------------------
+// 🇭🇰 香港天文台 HKO (Open Data API) — 有感地震報告
+// ------------------------------------------
+// 📌 earthquake.php?dataType=feltearthquake (Locally Felt Earth
+// Tremor Report)。香港で揺れが感じられた地震について、震源と
+// 香港での震度 (intensity) を報告する単一レポート形式で、
+// レポートが無い期間は空オブジェクト {} が返る (2026-12-09 に
+// 実レスポンスで確認済み)。応答フィールドは公式の Open Data
+// API ドキュメント (updateTime / mag / region / intensity /
+// lat / lon / details / ptime) が正。
+// 📌 取り込み範囲の判断 (本ライブラリ DESIGN 判断記録 2):
+// - qem (Quick Earthquake Messages、世界の M6+ 最新1件) は
+//   取り込まない。USGS の M4.5+ フィードが対象地域を網羅して
+//   おり、最新1件だけの qem は重複しか生まない (実測:
+//   2026-12-05 の東太平洋海膨 M6.1 が最新で、対象地域外)
+// - 有感報告は「香港で感じられた」こと自体が HKO 側の
+//   ふるいであり、USGS / EMSC には無い香港の震度という固有
+//   情報を運ぶため取り込む。震源が対象地域 (香港周辺を含む)
+//   の範囲外の報告は落とす
+// - 地域の下限マグニチュードは適用しない: 有感報告は件数が
+//   年数件規模で、HKO の「有感」判定が保存基準を兼ねる
+//   (CWA の有感報告で下限を設けない判断記録 9 と同じ)
+// 📳 intensity は香港の震度 (修正メルカリ震度階級) であり、
+// 気象庁震度コードとは別体系のため maxScale へは変換しない
+// (maxScale は不明センチネル -1)。有感報告の原文として、
+// details (報告文) と intensity を feltText へ分離して運ぶ
+// (BMKG の Dirasakan と同じ作法、判断記録 1)。統合先の地震
+// (USGS 等) があっても、ストアの統合で feltText は引き継が
+// れる
+export function parseHkoFeltQuakes(data: unknown): QuakeDraft[] {
+  // 🛡️ 構造の番人 (判断記録 37): オブジェクトでない応答は形式
+  // 変更として例外にする。空オブジェクトは「現在の有感報告
+  // なし」という正当な応答 (実測) のため0件として扱う
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("HKO の応答がオブジェクトではありません (形式変更の疑い)");
+  }
+  const rec = data as Record<string, unknown>;
+  if (Object.keys(rec).length === 0) return [];
+  // 🕐 ptime (発生時刻) が読めない報告は同一視キーを作れない
+  // ため、欠落は形式変更として例外にする (「正常・0件」に
+  // 化けさせない)
+  const origin = dateOrNull(rec.ptime);
+  if (!origin) {
+    throw new Error("HKO 有感報告に ptime がありません (形式変更の疑い)");
+  }
+  const announced = dateOrNull(rec.updateTime) ?? origin;
+  const { lat, lon } = coordOrNull(numOrNull(rec.lat), numOrNull(rec.lon));
+  if (lat === null || lon === null) {
+    throw new Error("HKO 有感報告に座標がありません (形式変更の疑い)");
+  }
+  // 🗺️ 対象地域の範囲内だけを対象にする (地域の定義は地域表
+  // に一本化する)。範囲外は HKO の守備範囲 (香港周辺) から
+  // 外れた報告として落とす
+  if (!foreignRegionFor(lat, lon)) return [];
+  const magRaw = numOrNull(rec.mag);
+  const magnitude = magRaw !== null && magRaw >= 0 ? magRaw : null;
+  const hypocenter = String(rec.region ?? "").trim();
+  // 📳 有感報告の原文: details (報告文) を主に、intensity
+  // (香港の震度) をラベルつきで併記する。どちらも無ければ
+  // null (報告なしのプレースホルダは無い形式)
+  const details = typeof rec.details === "string" ? rec.details.trim() : "";
+  const intensity = typeof rec.intensity === "string" ? rec.intensity.trim() : "";
+  const feltText =
+    details !== "" && intensity !== ""
+      ? `${details} (Intensity: ${intensity})`
+      : details !== ""
+        ? details
+        : intensity !== ""
+          ? `Intensity: ${intensity}`
+          : null;
+  const time = formatP2pTime(origin);
+  const coordKey = roundedCoordKey(lat, lon);
+  return [
+    {
+      kind: "quake",
+      key: `551:${time}|${coordKey ? coordKey : hypocenter}`,
+      telegramId: `hko:${origin.toISOString()}`,
+      time,
+      announcedTime: formatP2pTime(announced),
+      originTime: time,
+      hypocenter: hypocenter || "不明",
+      magnitude,
+      // 📌 有感報告に深さは含まれない
+      depthKm: null,
+      maxScale: -1,
+      // 🌊 有感報告に津波の見通しは含まれないため Unknown
+      tsunamiKind: "Unknown",
+      tsunamiText: null,
+      feltText,
+      foreign: true,
+      issueType: "Foreign",
+      issueCorrect: "",
+      lat,
+      lon,
+      topPoint: null,
+      topPointIsArea: false,
+      prefScales: [],
+      points: [],
+    },
+  ];
 }
